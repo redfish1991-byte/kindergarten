@@ -1,0 +1,853 @@
+import React, { useState, useEffect } from 'react';
+import { FileText, Plus, Trash2, ImagePlus, Printer, FileDown, Sparkles, LayoutTemplate, X, BookOpen, UserCheck, CloudUpload, Cloud, Edit3, Clock, User, AlertTriangle, ShieldCheck, Lock, KeyRound, Users, ArrowLeft } from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, collection, addDoc, onSnapshot, doc, deleteDoc } from 'firebase/firestore';
+
+// --- Firebase 初始化 ---
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const app = Object.keys(firebaseConfig).length > 0 ? initializeApp(firebaseConfig) : null;
+const auth = app ? getAuth(app) : null;
+const db = app ? getFirestore(app) : null;
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'kindergarten-app';
+
+// --- 常數與資料庫 ---
+const CATEGORIES = ["全園性活動", "例行性活動", "出汗性大肌肉活動", "學習區活動", "其它"];
+const PERFORMANCE_LEVELS = ["需協助", "發展中", "發展穩定", "發展優異", "其它"];
+const TARGET_GROUPS = ["班級整體", "大班幼兒", "中班幼兒", "小班幼兒", "幼幼班幼兒", "跨齡幼兒", "個別幼兒"];
+
+const INDICATORS = {
+  "身體動作與健康": ["身-1-1 模仿身體操控活動", "身-1-2 模仿用具操作", "身-2-1 安全應用操控動作"],
+  "認知領域": ["認-1-1 蒐集數學訊息", "認-2-1 整理數學訊息", "認-3-1 合作解決問題"],
+  "語文領域": ["語-1-4 理解圖像符號", "語-2-4 看圖敘說", "語-2-5 運用自編故事"],
+  "社會領域": ["社-1-1 認識自己", "社-2-3 合宜生活禮儀", "社-3-3 關懷尊重他人"],
+  "情緒領域": ["情-1-1 覺察自己情緒", "情-2-1 合宜表達情緒", "情-4-1 運用調節策略"],
+  "美感領域": ["美-1-1 覺察美感經驗", "美-2-1 發展想像創作", "美-3-2 欣賞藝術展演"]
+};
+
+// --- 大型隨機文庫 (AI 模擬) - 緊湊高密度版 ---
+const LIBRARIES = {
+  recordIntros: [
+    "本次【{category}】營造了開放且充滿支持的探索環境，活動聚焦於引導孩子們透過實際操作來探索，激發內在學習動機與好奇心。",
+    "今日的【{category}】準備了豐富素材期待與幼兒激盪火花。在輕鬆愉快氛圍下，透過引導與情境佈置，幼兒很快將注意力集中，展現高度參與意願。",
+    "這是一場充滿驚奇的【{category}】。我們保留了彈性空間，讓孩子依自身步調學習。老師透過生動引導勾起興趣，成功將目光聚焦於主題。",
+    "進行【{category}】時我們秉持以幼兒為中心的理念。這不僅是學習任務，更是感官與認知的饗宴。孩子們帶著期待，用雙眼與小手發掘新奇事物。",
+    "隨著【{category}】展開，場域洋溢積極活力。透過精心設計的環節引導孩子步入情境，在無壓力的探索中幼兒顯得格外放鬆，奠定深度學習基礎。"
+  ],
+  recordTransitions: [
+    "觀察到幼兒投入於「{summary}」時，展現良好專注力與堅持態度。孩子們運用多重感官感受材料特性，反覆動手測試，試圖找出事物間的潛在關聯。",
+    "令人驚喜的是，幼兒在「{summary}」環節充分展現手眼協調與問題解決能力。許多幼兒更樂於將新發現與同伴分享，促成了熱絡的同儕鷹架與合作學習。",
+    "幼兒全神貫注地投入「{summary}」，進行『假設、嘗試、驗證』的小循環。此歷程鍛鍊了邏輯思維，也讓幼兒在嘗試錯誤中，慢慢摸索出成功策略。",
+    "活動中孩子彷彿化身小小研究員，特別是在「{summary}」的表現，執著與專注難能可貴。他們不僅按引導進行，更自主發展延伸玩法，展現極高創造力。",
+    "在動態學習中，孩子們專注於「{summary}」，臉上時而疑惑、時而展露豁然開朗的笑容。這最真實的反饋，證明他們正將經驗內化為大腦中的認知結構。"
+  ],
+  dialogueIntros: [
+    "期間師生互動：", 
+    "過程中的交流：", 
+    "透過提問引導：", 
+    "從對話可見其思考：", 
+    "一段充滿意義的對話："
+  ],
+  recordConclusions: [
+    "此體驗大幅豐富了感官經驗，更幫助建立「我能做到」的自信。過程展現出對事物的細微觀察力與解題策略，是深具意義的教學歷程。",
+    "透過反覆嘗試，幼兒掌握了事物關聯性。此模式加深了同儕觀摩，讓預設目標自然落實。期待孩子將這份熱情延續到未來的學習中。",
+    "紀錄中清楚可見孩子們在該領域認知與動作皆有顯著提升。他們學會面對未知材料並賦予意義，未來將持續提供開放素材深化學習層次。",
+    "這次歷程讓孩子獲得知識技能的成長，情感上也獲得極大成就感。看著他們意猶未盡的模樣，深信這份探索經驗將成為建構未來能力的重要基石。",
+    "我們樂見幼兒展現豐沛學習動能。實作不僅達成教學目標，更收穫了自發性的創意亮點。這些珍貴紀錄將成為日後提供差異化引導的最佳依據。"
+  ],
+  perfTemplates: {
+    "需協助": ["觀察【{target}】在「{keywords}」方面目前需較多引導與肢體協助，但願意嘗試的態度值得肯定，未來將適度降低任務難度或安排同儕鷹架輔助。", "觀察到【{target}】面對「{keywords}」時顯得猶豫或遇瓶頸，現階段仍依賴成人示範鼓勵，將持續給予安全感陪伴建立信心。"],
+    "發展中": ["【{target}】在「{keywords}」的表現正處於萌芽探索階段，偶爾能獨立完成，有時仍需提點，整體能力正在逐步建構中。", "【{target}】對「{keywords}」已有初步掌握，熟練度與穩定性還在發展中，但透過反覆練習已能看見明顯進步軌跡。"],
+    "發展穩定": ["【{target}】在「{keywords}」方面展現良好穩定性，能自主並正確地完成任務，過程中情緒平穩、專注力佳，已具備應有能力指標。", "觀察【{target}】在「{keywords}」表現成熟穩健，能理解指令並將經驗類化至不同情境，展現出高度適應力。"],
+    "發展優異": ["令人驚豔的是，【{target}】在「{keywords}」上表現游刃有餘，能發展出獨特創意解法，展現超越預期的優異潛能。", "【{target}】在「{keywords}」表現極具亮點，完美達成目標外更能主動協助同伴，展現卓越領導力與認知成熟度。"],
+    "其它": ["針對本次活動，【{target}】在「{keywords}」表現呈現獨特個人特質，提供了我們不同的觀察視角，值得後續追蹤。"]
+  },
+  reflectionHeaders: ["回顧本週豐富歷程，", "總結本週班級動態，", "歷經一週探索實作，", "本週課程迴響帶來許多啟發，"],
+  reflectionProblems: ["我們發現部分新材料的導入上幼兒理解程度落差較大；", "觀察到活動轉換時的常規建立仍有待加強；", "推動特定領域目標時，遇到專注力易分散的挑戰；", "部分幼兒對挫折忍受度較低是本週主要問題；"],
+  reflectionFutures: ["下週計畫調整引導策略，增加具體示範與小組討論，持續優化動線。", "未來方向將著重強化情緒表達能力，提供開放性素材鼓勵自主探究。", "接下來將針對個別差異提供差異化支持，期待家園合作延伸學習成效。", "下週會將經驗延伸，設計具挑戰性的闖關活動滿足能力較佳幼兒。"]
+};
+
+const getRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+// 文字全段落化，消除浪費空間的換行
+const generateRecord = (category, summary, dialogue) => {
+  let text = getRandom(LIBRARIES.recordIntros).replace(/\{category\}/g, category);
+  
+  if (summary) {
+    text += ` ${getRandom(LIBRARIES.recordTransitions).replace(/\{summary\}/g, summary)}`;
+  } else {
+    text += ` 在這個過程中，孩子們展現了高度的參與感，並持續專注於手邊的任務。`;
+  }
+  
+  if (dialogue) {
+    const formattedDialogue = dialogue.split('\n').join(' / ');
+    text += ` <span style="color:#0f766e; font-weight:bold;">[${getRandom(LIBRARIES.dialogueIntros)}]</span> <span style="font-style:italic; color:#475569;">${formattedDialogue}</span>`;
+  }
+  
+  text += ` ${getRandom(LIBRARIES.recordConclusions)}`;
+  return text;
+};
+
+const generatePerformance = (target, level, keywords) => {
+  if (!keywords) keywords = "相關課程目標";
+  if (!target) target = "班級整體";
+  const templates = LIBRARIES.perfTemplates[level] || LIBRARIES.perfTemplates["其它"];
+  return getRandom(templates).replace("{keywords}", keywords).replace(/\{target\}/g, target);
+};
+
+// 縮減為單一段落
+const generateReflection = (activities) => {
+  if (activities.length === 0) return "尚無活動紀錄可供省思。";
+  const uniqueCategories = [...new Set(activities.map(a => a.category))].join("、");
+  const uniqueIndicators = [...new Set(activities.map(a => a.indicator.split(" ")[0]))].join("、");
+  const p1 = `${getRandom(LIBRARIES.reflectionHeaders)}本週主要進行了【${uniqueCategories}】等活動，重點觀察幼兒在【${uniqueIndicators}】等指標上的發展。多數孩子皆能樂於參與並展現熱忱。`;
+  const p2 = `${getRandom(LIBRARIES.reflectionProblems)}這提醒了我們在節奏與難易度上需有彈性調配。`;
+  const p3 = `${getRandom(LIBRARIES.reflectionFutures)}`;
+  return `${p1} ${p2} ${p3}`;
+};
+
+// --- 主應用程式 ---
+export default function App() {
+  // 修改：將「同意須知狀態」存入手機 localStorage，刷新網頁不會再跳出
+  const [showTermsModal, setShowTermsModal] = useState(() => {
+    return localStorage.getItem('kindergarten_terms_agreed') !== 'true';
+  });
+
+  const [activeTab, setActiveTab] = useState('editor'); 
+  const [mobileView, setMobileView] = useState('form'); 
+  const [user, setUser] = useState(null);
+  
+  // 協作碼狀態
+  const [collabCode, setCollabCode] = useState('');
+  const [showCollabModal, setShowCollabModal] = useState(false);
+  const [tempCodeInput, setTempCodeInput] = useState('');
+
+  const [cloudRecords, setCloudRecords] = useState([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false); 
+  const [toastMsg, setToastMsg] = useState('');
+
+  // 表單狀態
+  const [basicInfo, setBasicInfo] = useState({ week: '', date: '', teacher: '' });
+  const [activities, setActivities] = useState([
+    { id: Date.now(), title: '', category: '學習區活動', indicator: '身-1-1 模仿身體操控活動', summary: '', dialogue: '', perfTarget: '班級整體', perfLevel: '發展穩定', perfKeywords: '', photos: [] }
+  ]);
+  const [generatedDoc, setGeneratedDoc] = useState(null);
+
+  // --- Firebase 驗證 ---
+  useEffect(() => {
+    if (!auth) return;
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (error) {
+        console.error("Auth error:", error);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    return () => unsubscribe();
+  }, []);
+
+  // --- 載入 PDF 生成套件 ---
+  useEffect(() => {
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+    script.async = true;
+    document.body.appendChild(script);
+    return () => {
+      if (document.body.contains(script)) {
+        document.body.removeChild(script);
+      }
+    };
+  }, []);
+
+  // --- Firebase 資料讀取 (受協作碼保護) ---
+  useEffect(() => {
+    if (!user || !db || !collabCode) {
+      setCloudRecords([]);
+      return;
+    }
+    const safeCollectionName = `records_${collabCode.trim().replace(/[^a-zA-Z0-9_]/g, '')}`;
+    const recordsRef = collection(db, 'artifacts', appId, 'public', 'data', safeCollectionName);
+    
+    const unsubscribe = onSnapshot(recordsRef, (snapshot) => {
+      const records = [];
+      snapshot.forEach(doc => {
+        records.push({ id: doc.id, ...doc.data() });
+      });
+      records.sort((a, b) => b.createdAt - a.createdAt);
+      setCloudRecords(records);
+    }, (error) => {
+      console.error("Fetch error:", error);
+    });
+    return () => unsubscribe();
+  }, [user, collabCode]);
+
+  // --- 輔助函式 ---
+  const showToast = (msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3000);
+  };
+
+  const handleBasicChange = (e) => setBasicInfo({ ...basicInfo, [e.target.name]: e.target.value });
+  
+  const handleActivityChange = (id, field, value) => {
+    setActivities(activities.map(act => act.id === id ? { ...act, [field]: value } : act));
+  };
+
+  const addActivity = () => {
+    setActivities([...activities, { 
+      id: Date.now(), title: '', category: '學習區活動', indicator: '身-1-1 模仿身體操控活動', summary: '', dialogue: '', perfTarget: '班級整體', perfLevel: '發展穩定', perfKeywords: '', photos: [] 
+    }]);
+  };
+
+  const removeActivity = (id) => {
+    if (activities.length > 1) setActivities(activities.filter(act => act.id !== id));
+  };
+
+  const handlePhotoUpload = (id, e) => {
+    const files = Array.from(e.target.files);
+    Promise.all(files.map(file => {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                const MAX_WIDTH = 800;
+                const scaleSize = MAX_WIDTH / img.width;
+                canvas.width = MAX_WIDTH;
+                canvas.height = img.height * scaleSize;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL('image/jpeg', 0.6));
+            };
+            img.src = event.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    })).then(base64Images => {
+      setActivities(activities.map(act => act.id === id ? { ...act, photos: [...act.photos, ...base64Images] } : act));
+    });
+  };
+
+  const removePhoto = (actId, photoIndex) => {
+    setActivities(activities.map(act => {
+      if (act.id === actId) {
+        const newPhotos = [...act.photos];
+        newPhotos.splice(photoIndex, 1);
+        return { ...act, photos: newPhotos };
+      }
+      return act;
+    }));
+  };
+
+  const handleGenerate = () => {
+    const processedActivities = activities.map(act => ({
+      ...act,
+      expandedRecord: generateRecord(act.category, act.summary, act.dialogue),
+      expandedPerformance: generatePerformance(act.perfTarget, act.perfLevel, act.perfKeywords)
+    }));
+    
+    setGeneratedDoc({
+      ...basicInfo,
+      activities: processedActivities,
+      weeklyReflection: generateReflection(processedActivities)
+    });
+    
+    setMobileView('preview'); 
+    setTimeout(() => {
+      document.getElementById("print-content")?.scrollIntoView({ behavior: 'smooth' });
+    }, 100);
+    showToast("✨ 成功生成文檔排版！");
+  };
+
+  // --- 設定協作碼 ---
+  const saveCollabCode = () => {
+    if (!tempCodeInput.trim()) {
+      showToast("請輸入協作碼！");
+      return;
+    }
+    setCollabCode(tempCodeInput.trim());
+    setShowCollabModal(false);
+    showToast("🔐 協作碼設定成功，已為您切換至私密群組");
+  };
+
+  // --- 發布前檢查 ---
+  const handlePublishClick = () => {
+    if (!collabCode) {
+      setTempCodeInput('');
+      setShowCollabModal(true);
+      showToast("⚠️ 發布前，請先設定您的【教保團隊協作碼】");
+      return;
+    }
+    saveToCloud();
+  };
+
+  // --- 雲端與匯出 ---
+  const saveToCloud = async () => {
+    if (!user || !db || !generatedDoc || !collabCode) return;
+    setIsUploading(true);
+    try {
+      const safeCollectionName = `records_${collabCode.trim().replace(/[^a-zA-Z0-9_]/g, '')}`;
+      const recordsRef = collection(db, 'artifacts', appId, 'public', 'data', safeCollectionName);
+      await addDoc(recordsRef, {
+        ...generatedDoc,
+        createdAt: Date.now(),
+        creatorId: user.uid
+      });
+      showToast("☁️ 已成功發布至您的私密雲端文庫！");
+      setActiveTab('cloud');
+    } catch (error) {
+      console.error("Upload error:", error);
+      showToast("❌ 上傳失敗，請檢查網路連線");
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const deleteCloudRecord = async (docId, creatorId) => {
+    if (user?.uid !== creatorId) {
+      showToast("❌ 只能刪除自己發布的紀錄哦！");
+      return;
+    }
+    try {
+      const safeCollectionName = `records_${collabCode.trim().replace(/[^a-zA-Z0-9_]/g, '')}`;
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', safeCollectionName, docId));
+      showToast("🗑️ 紀錄已刪除");
+    } catch (error) {
+      console.error("Delete error:", error);
+    }
+  };
+
+  // --- 匯出功能 ---
+  const downloadWord = (elementId = "print-content", filename) => {
+    showToast("💡 若手機顯示無法預覽 Word，請傳送至電腦開啟，或改下載 PDF。");
+    const previewHtml = document.getElementById(elementId).innerHTML;
+    const content = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'><head><meta charset="utf-8"><style>img { max-width: 100%; }</style></head><body style="font-family: '微軟正黑體', sans-serif;">${previewHtml}</body></html>`;
+    const blob = new Blob(['\ufeff', content], { type: 'application/msword' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = filename || `${generatedDoc?.week || "課程"}_專業課程紀實.doc`;
+    link.click();
+  };
+
+  const downloadPDF = (elementId = "print-content", filename) => {
+    if (!window.html2pdf) {
+      showToast("⏳ 系統元件載入中，請稍後再試...");
+      return;
+    }
+    setIsGeneratingPDF(true);
+    showToast("⏳ 正在為您產生清晰版 PDF，請稍候...");
+    
+    const element = document.getElementById(elementId);
+    
+    // 修改：針對手機端做 PDF 生成的最佳化，大幅降低記憶體消耗以防 iOS 崩潰重整
+    const isMobile = window.innerWidth < 768;
+    const opt = {
+      margin:       8,
+      filename:     filename || `${generatedDoc?.week || "課程"}_專業課程紀實.pdf`,
+      image:        { type: 'jpeg', quality: 0.85 }, // 微降圖片品質，節省手機記憶體
+      html2canvas:  { scale: isMobile ? 1.5 : 2, useCORS: true, windowWidth: 800 }, // 手機版調降 scale 以避免 Canvas 過大崩潰
+      jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+    };
+
+    window.html2pdf().set(opt).from(element).save().then(() => {
+      setIsGeneratingPDF(false);
+      showToast("✅ PDF 下載完成！");
+    }).catch(err => {
+      console.error(err);
+      setIsGeneratingPDF(false);
+      showToast("❌ PDF 產生失敗，請重試");
+    });
+  };
+
+  const printDocument = () => {
+    window.print();
+  };
+
+  // 點擊同意須知時存入 localStorage
+  const handleAcceptTerms = () => {
+    localStorage.setItem('kindergarten_terms_agreed', 'true');
+    setShowTermsModal(false);
+  };
+
+  return (
+    <div className="flex flex-col h-screen bg-slate-50 font-sans overflow-hidden">
+      <style>{`
+        @media print {
+          .no-print { display: none !important; }
+          .print-full { width: 100% !important; max-width: none !important; padding: 0 !important; margin: 0 !important; }
+          .print-paper { box-shadow: none !important; margin: 0 !important; }
+          body { background: white; }
+        }
+      `}</style>
+
+      {/* 強制同意使用須知彈窗 */}
+      {showTermsModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-7 animate-fade-in border-t-8 border-teal-600">
+            <h2 className="text-xl font-bold text-teal-800 mb-5 flex items-center gap-2 border-b pb-3 border-slate-100">
+              <ShieldCheck className="text-teal-600" size={26} /> 系統使用須知與隱私聲明
+            </h2>
+            
+            <div className="space-y-4 text-sm text-slate-700 mb-8 leading-relaxed">
+              <div className="bg-red-50 p-4 rounded-xl border border-red-100">
+                <p className="font-bold text-red-600 flex items-center gap-1 mb-2">
+                  <AlertTriangle size={18} /> ⚠️ 肖像權與隱私保護 ⚠️
+                </p>
+                <p className="text-red-800">為保護幼兒隱私與肖像權，若您預計將本紀實發布至「雲端文庫」與團隊共享，請<b>絕對避免上傳含有幼兒清晰正臉之照片</b>！</p>
+                <p className="text-red-700 mt-1 text-xs">※ 建議改以「背影、手部操作特寫、作品圖」或「經馬賽克模糊處理」之照片替代。</p>
+              </div>
+
+              <div>
+                <p className="font-bold text-teal-700 mb-1">📌 規範與版權聲明</p>
+                <ul className="list-disc pl-5 space-y-2 text-slate-600">
+                  <li><b>限教學使用：</b> 本系統僅供教育工作者作為教學參考、交流與排版輔助之用途。</li>
+                  <li><b>私密協作碼：</b> 雲端區採密碼隔離機制，請與您的教保團隊設定共同的「協作碼」，以確保外人無法窺探。</li>
+                  <li><b>嚴禁濫用與營利：</b> 嚴禁將本系統產生之文案或竊取雲端區之他人教案用於任何商業營利或評鑑造假。</li>
+                </ul>
+              </div>
+            </div>
+
+            <button
+              onClick={handleAcceptTerms}
+              className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3.5 rounded-xl transition-all shadow-md transform hover:-translate-y-0.5 flex justify-center items-center gap-2"
+            >
+              我已了解，並同意遵守以上規範
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 設定協作碼彈窗 */}
+      {showCollabModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 animate-fade-in">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                <Lock className="text-amber-500" size={22} /> 設定團隊協作碼
+              </h2>
+              <button onClick={() => setShowCollabModal(false)} className="text-slate-400 hover:text-slate-600"><X size={20}/></button>
+            </div>
+            <p className="text-xs text-slate-500 mb-4 bg-slate-50 p-3 rounded-lg border border-slate-100">
+              設定一組專屬密碼（限英數）。您發布的資料將受此密碼保護，<b className="text-slate-700">只有輸入相同協作碼的老師才能看到彼此的紀錄。</b>
+            </p>
+            <input 
+              type="text" 
+              placeholder="例如: AppleClass2024" 
+              className="w-full p-3 bg-white border-2 border-slate-200 rounded-xl focus:outline-none focus:border-teal-500 mb-4 text-center font-bold text-slate-700 tracking-wider"
+              value={tempCodeInput}
+              onChange={(e) => setTempCodeInput(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
+            />
+            <button
+              onClick={saveCollabCode}
+              className="w-full bg-slate-800 hover:bg-black text-white font-bold py-3 rounded-xl transition-colors shadow-md"
+            >
+              確認設定
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 頂部導覽列 */}
+      <div className="no-print bg-teal-800 text-white p-4 flex justify-between items-center shrink-0 shadow-md relative z-30">
+        <div className="flex items-center gap-3">
+          <LayoutTemplate size={28} className="text-teal-200" />
+          <div>
+            <h1 className="font-bold text-xl leading-tight flex items-center flex-wrap gap-2">
+              幼兒園課程紀實工具 
+              <span className="text-sm font-normal bg-teal-600 px-2 py-0.5 rounded-full hidden sm:inline-block">私密協作版</span>
+              <span className="text-[10px] font-bold text-teal-200 border border-teal-500/50 bg-teal-900/50 px-1.5 py-0.5 rounded font-mono tracking-wider">EA v0.1.0</span>
+            </h1>
+          </div>
+        </div>
+        
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={() => { setTempCodeInput(collabCode); setShowCollabModal(true); }}
+            className={`hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border mr-2
+              ${collabCode ? 'bg-amber-100/10 border-amber-300/30 text-amber-200 hover:bg-amber-100/20' : 'bg-slate-100/20 border-slate-300/30 text-slate-100 hover:bg-slate-100/30'}`}
+          >
+            {collabCode ? <Lock size={14}/> : <Users size={14}/>}
+            {collabCode ? `群組: ${collabCode}` : '未加入群組 (單機模式)'}
+          </button>
+
+          <div className="flex bg-teal-900/50 p-1 rounded-lg">
+            <button 
+              onClick={() => setActiveTab('editor')} 
+              className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-bold transition-colors ${activeTab === 'editor' ? 'bg-white text-teal-800 shadow-sm' : 'text-teal-100 hover:bg-teal-700'}`}
+            >
+              <Edit3 size={16} /> <span className="hidden sm:inline">編輯表單</span>
+            </button>
+            <button 
+              onClick={() => setActiveTab('cloud')} 
+              className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-bold transition-colors ${activeTab === 'cloud' ? 'bg-white text-teal-800 shadow-sm' : 'text-teal-100 hover:bg-teal-700'}`}
+            >
+              <Cloud size={16} /> <span className="hidden sm:inline">私密雲端</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 提示氣泡 (Toast) */}
+      {toastMsg && (
+        <div className="fixed top-20 left-1/2 transform -translate-x-1/2 bg-slate-800 text-white px-6 py-3 rounded-full shadow-2xl z-50 animate-bounce flex items-center gap-2 text-sm font-bold">
+          {toastMsg}
+        </div>
+      )}
+
+      {/* 主要內容區 - 編輯器模式 */}
+      {activeTab === 'editor' && (
+        <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
+          {/* 左側表單區 */}
+          <div className={`no-print w-full md:w-1/2 lg:w-[500px] flex-col h-full bg-white border-r border-slate-200 shadow-lg z-10 ${mobileView === 'form' ? 'flex' : 'hidden'} md:flex`}>
+            <div className="flex-1 overflow-y-auto p-6 space-y-8 scroll-smooth">
+              {/* 基本資料 */}
+              <section>
+                <h2 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2 border-b pb-2"><FileText size={20} className="text-teal-600"/> 基本資料</h2>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 mb-1">週次</label>
+                    <input type="text" name="week" placeholder="如: 第十週" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-teal-500" value={basicInfo.week} onChange={handleBasicChange} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 mb-1">日期範圍</label>
+                    <input type="text" name="date" placeholder="如: 05/12-05/16" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-teal-500" value={basicInfo.date} onChange={handleBasicChange} />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs font-bold text-slate-500 mb-1">紀錄教師</label>
+                    <input type="text" name="teacher" placeholder="輸入教師姓名" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-teal-500" value={basicInfo.teacher} onChange={handleBasicChange} />
+                  </div>
+                </div>
+              </section>
+
+              {/* 活動紀錄 */}
+              <section>
+                <h2 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2 border-b pb-2"><BookOpen size={20} className="text-amber-500"/> 活動內容輸入</h2>
+                <div className="space-y-8">
+                  {activities.map((act, index) => (
+                    <div key={act.id} className="bg-white p-5 rounded-xl border-2 border-slate-100 shadow-sm relative group">
+                      <div className="flex justify-between items-center mb-4">
+                        <span className="bg-teal-100 text-teal-800 text-sm font-bold px-3 py-1 rounded-full">活動紀錄 {index + 1}</span>
+                        {activities.length > 1 && (
+                          <button onClick={() => removeActivity(act.id)} className="text-slate-400 hover:text-red-500" title="刪除此紀錄"><Trash2 size={18} /></button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4 mb-4">
+                        <div className="col-span-2">
+                          <label className="block text-xs font-bold text-slate-500 mb-1">活動主題名稱</label>
+                          <input type="text" placeholder="如: 好玩的彩色水" className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-teal-500" value={act.title} onChange={(e) => handleActivityChange(act.id, 'title', e.target.value)} />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-500 mb-1">課程類別</label>
+                          <select className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-teal-500" value={act.category} onChange={(e) => handleActivityChange(act.id, 'category', e.target.value)}>
+                            {CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-500 mb-1">課程目標</label>
+                          <select className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-teal-500 text-xs" value={act.indicator} onChange={(e) => handleActivityChange(act.id, 'indicator', e.target.value)}>
+                            {Object.entries(INDICATORS).map(([domain, items]) => (
+                              <optgroup label={domain} key={domain}>
+                                {items.map(item => <option value={item} key={item}>{item}</option>)}
+                              </optgroup>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="p-4 bg-teal-50/50 rounded-lg border border-teal-100 mb-4 space-y-3">
+                        <h3 className="text-sm font-bold text-teal-700 mb-2 flex items-center gap-1"><Sparkles size={16}/> 課程紀實生成素材</h3>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-500 mb-1">1. 課程觀察關鍵字</label>
+                          <textarea placeholder="例如: 發現水彩混色會變色..." rows="2" className="w-full p-2 bg-white border border-slate-200 rounded-lg focus:outline-teal-500" value={act.summary} onChange={(e) => handleActivityChange(act.id, 'summary', e.target.value)} />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-500 mb-1">2. 師生對話錄</label>
+                          <textarea placeholder="師：你用了什麼顏色呀？&#10;幼：紅色和黃色，變橘色了！" rows="2" className="w-full p-2 bg-white border border-slate-200 rounded-lg focus:outline-teal-500" value={act.dialogue} onChange={(e) => handleActivityChange(act.id, 'dialogue', e.target.value)} />
+                        </div>
+                      </div>
+
+                      <div className="p-4 bg-amber-50/50 rounded-lg border border-amber-100 mb-4 space-y-3">
+                        <h3 className="text-sm font-bold text-amber-700 mb-2 flex items-center gap-1"><UserCheck size={16}/> 幼兒表現生成素材</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-500 mb-1">觀察對象 (年段)</label>
+                            <select className="w-full p-2.5 bg-white border border-slate-200 rounded-lg focus:outline-teal-500 text-sm" value={act.perfTarget} onChange={(e) => handleActivityChange(act.id, 'perfTarget', e.target.value)}>
+                              {TARGET_GROUPS.map(t => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-500 mb-1">評量等第</label>
+                            <select className="w-full p-2.5 bg-white border border-slate-200 rounded-lg focus:outline-teal-500 text-sm" value={act.perfLevel} onChange={(e) => handleActivityChange(act.id, 'perfLevel', e.target.value)}>
+                              {PERFORMANCE_LEVELS.map(lvl => <option key={lvl} value={lvl}>{lvl}</option>)}
+                            </select>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-xs font-bold text-slate-500 mb-1">表現關鍵字</label>
+                            <input type="text" placeholder="輸入關鍵字..." className="w-full p-2.5 bg-white border border-slate-200 rounded-lg focus:outline-teal-500 text-sm" value={act.perfKeywords} onChange={(e) => handleActivityChange(act.id, 'perfKeywords', e.target.value)} />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex justify-between items-end mb-2">
+                          <label className="block text-xs font-bold text-slate-500 flex items-center gap-1"><ImagePlus size={14} /> 附加照片 (將自動壓縮)</label>
+                        </div>
+                        <p className="text-[11px] text-red-600 mb-2 font-bold bg-red-50 p-2 rounded-lg border border-red-100 flex items-start gap-1">
+                          <AlertTriangle size={14} className="shrink-0 mt-0.5" /> 
+                          提醒：若後續預計將此篇發布至雲端分享，請務必避免上傳幼兒清晰正臉照，以保護幼兒肖像權！
+                        </p>
+                        <input type="file" multiple accept="image/*" onChange={(e) => handlePhotoUpload(act.id, e)} className="block w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100 cursor-pointer" />
+                        {act.photos.length > 0 && (
+                          <div className="flex gap-2 mt-3 overflow-x-auto pb-2">
+                            {act.photos.map((src, i) => (
+                              <div key={i} className="relative shrink-0 group/photo">
+                                <img src={src} className="h-20 w-20 object-contain bg-slate-100 rounded-lg border border-slate-200" alt="preview" />
+                                <button onClick={() => removePhoto(act.id, i)} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover/photo:opacity-100 transition-opacity shadow-md"><X size={12} /></button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <button onClick={addActivity} className="mt-4 w-full py-3 border-2 border-dashed border-teal-300 text-teal-600 rounded-xl hover:bg-teal-50 transition-all flex justify-center items-center gap-2 font-bold">
+                  <Plus size={18} /> 新增活動紀錄
+                </button>
+              </section>
+            </div>
+
+            <div className="p-5 border-t border-slate-200 bg-white shrink-0">
+              <button onClick={handleGenerate} className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3.5 rounded-xl flex justify-center items-center gap-2 shadow-lg transition-all transform hover:-translate-y-0.5">
+                <Sparkles size={20} /> 一鍵生成排版文檔
+              </button>
+              {generatedDoc && (
+                <button onClick={() => setMobileView('preview')} className="md:hidden mt-3 w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 rounded-xl flex justify-center items-center gap-2 transition-all">
+                  查看已生成文檔 →
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 右側文件預覽區 */}
+          <div className={`print-full flex-1 bg-slate-200 overflow-y-auto relative h-full ${mobileView === 'preview' ? 'block' : 'hidden'} md:block`}>
+            <div className="no-print sticky top-0 bg-white/90 backdrop-blur-md border-b border-slate-300 p-3 flex justify-center md:justify-end gap-3 z-20 shadow-sm flex-wrap items-start">
+              <button onClick={() => setMobileView('form')} className="md:hidden mr-auto bg-slate-200 text-slate-700 px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-1 hover:bg-slate-300 transition-all h-10">
+                <ArrowLeft size={16} /> 返回修改
+              </button>
+              
+              <button onClick={printDocument} disabled={!generatedDoc} className="hidden md:flex disabled:opacity-50 disabled:cursor-not-allowed bg-slate-800 text-white px-4 py-2 rounded-lg text-sm font-bold items-center gap-2 hover:bg-black transition-all h-10">
+                <Printer size={16} /> 電腦列印
+              </button>
+              
+              <button onClick={() => downloadPDF("print-content")} disabled={!generatedDoc || isGeneratingPDF} className="disabled:opacity-50 disabled:cursor-not-allowed bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 hover:bg-red-700 transition-all h-10">
+                <FileText size={16} /> 匯出 PDF
+              </button>
+
+              <button onClick={() => downloadWord("print-content")} disabled={!generatedDoc} className="disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 hover:bg-blue-700 transition-all h-10">
+                <FileDown size={16} /> 匯出 Word
+              </button>
+              
+              <div className="flex flex-col items-end">
+                <button onClick={handlePublishClick} disabled={!generatedDoc || isUploading || !db} className="disabled:opacity-50 disabled:cursor-not-allowed bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 hover:bg-emerald-700 transition-all shadow-md h-10">
+                  {isUploading ? <span className="animate-spin text-xl">↻</span> : <CloudUpload size={16} />} 
+                  {isUploading ? '上傳中...' : '發布至私密雲端'}
+                </button>
+                <span className="text-[10px] text-red-600 mt-1 font-bold flex items-center gap-1">
+                  <ShieldCheck size={10}/> 受協作碼保護
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 md:p-8 flex justify-center min-h-screen">
+              {generatedDoc ? (
+                <DocumentPreview docData={generatedDoc} elementId="print-content" />
+              ) : (
+                <div className="no-print w-full max-w-[210mm] flex flex-col items-center justify-center text-slate-400 py-32 space-y-6 border-2 border-dashed border-slate-300 rounded-2xl bg-white/50 backdrop-blur-sm">
+                  <LayoutTemplate size={64} className="text-slate-300" />
+                  <div className="text-center">
+                    <p className="font-bold text-xl text-slate-600 mb-2">預覽區目前為空</p>
+                    <p className="text-sm">請填寫表單後點擊「一鍵生成排版文檔」</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 主要內容區 - 雲端文庫模式 */}
+      {activeTab === 'cloud' && (
+        <div className="flex-1 bg-slate-100 overflow-y-auto p-6 relative">
+          
+          {!collabCode ? (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-100/95 backdrop-blur-md p-4">
+               <div className="bg-white p-8 rounded-2xl shadow-xl border border-slate-200 text-center max-w-md w-full">
+                  <div className="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <KeyRound size={40} className="text-slate-400" />
+                  </div>
+                  <h2 className="text-xl font-bold text-slate-800 mb-2">私密文庫已上鎖</h2>
+                  <p className="text-sm text-slate-500 mb-3">為保護教案版權與幼兒隱私，必須設定「教保團隊協作碼」才能進入觀看該群組的資源。</p>
+                  
+                  <p className="text-xs font-bold text-teal-700 mb-6 bg-teal-50 p-3 rounded-lg border border-teal-100 text-left leading-relaxed">
+                    💡 小提醒：您依然可以自由使用左側的「編輯表單」來生成與下載您的專屬紀實，單機排版功能完全免費且無需密碼！
+                  </p>
+
+                  <button onClick={() => {setTempCodeInput(''); setShowCollabModal(true);}} className="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 rounded-xl transition-all shadow-md flex justify-center items-center gap-2">
+                    <Lock size={18} /> 點此輸入協作碼解鎖雲端
+                  </button>
+               </div>
+            </div>
+          ) : null}
+
+          <div className="max-w-6xl mx-auto">
+            <div className="flex justify-between items-end border-b border-slate-300 pb-4 mb-6">
+              <div>
+                <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
+                  <Cloud className="text-emerald-600" /> 團隊私密文庫
+                </h2>
+                <p className="text-slate-500 text-sm mt-1">目前位於：<span className="font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">[{collabCode}]</span> 群組，僅同群組夥伴可互相觀摩。</p>
+              </div>
+              <div className="text-sm text-slate-500 flex items-center gap-3">
+                <button onClick={() => {setTempCodeInput(collabCode); setShowCollabModal(true);}} className="text-teal-600 hover:text-teal-800 font-bold bg-teal-50 px-3 py-1.5 rounded-lg border border-teal-100 flex items-center gap-1 transition-colors">
+                   <Users size={14} /> 切換群組碼
+                </button>
+              </div>
+            </div>
+
+            {collabCode && cloudRecords.length === 0 ? (
+              <div className="flex flex-col items-center justify-center text-slate-400 py-20 bg-white rounded-2xl shadow-sm border border-slate-200">
+                <Cloud size={48} className="text-slate-300 mb-4" />
+                <p className="font-bold text-lg text-slate-600">這個群組目前空空如也</p>
+                <p className="text-sm mt-1">切換到編輯器，成為第一位分享紀實的老師吧！</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+                {cloudRecords.map((record) => (
+                  <div key={record.id} className="bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden flex flex-col hover:shadow-lg transition-shadow">
+                    <div className="p-4 bg-emerald-50 border-b border-emerald-100 flex justify-between items-center">
+                      <div className="flex items-center gap-2 text-emerald-800 font-bold">
+                        <User size={16} /> {record.teacher || '匿名教師'}
+                      </div>
+                      <div className="text-xs text-emerald-600 bg-emerald-100 px-2 py-1 rounded-full">
+                        {record.week || '未填週次'}
+                      </div>
+                    </div>
+                    
+                    <div className="p-5 flex-1">
+                      <p className="text-xs text-slate-400 mb-2">{new Date(record.createdAt).toLocaleString()}</p>
+                      <h3 className="font-bold text-slate-800 mb-3 line-clamp-2">
+                        {record.activities?.[0]?.title || record.activities?.[0]?.category || '無主題活動'}
+                        {record.activities?.length > 1 && <span className="text-xs text-slate-400 font-normal ml-2">(等共 {record.activities.length} 個活動)</span>}
+                      </h3>
+                      <div className="text-sm text-slate-600 line-clamp-3 bg-slate-50 p-3 rounded-lg border border-slate-100 mb-4">
+                        <span dangerouslySetInnerHTML={{__html: record.weeklyReflection}} />
+                      </div>
+                    </div>
+                    
+                    <div className="p-3 border-t border-slate-100 bg-slate-50 flex justify-between items-center gap-2 flex-wrap">
+                       <button onClick={() => downloadPDF(`cloud-doc-${record.id}`, `${record.teacher}_${record.week}_雲端下載.pdf`)} className="flex-1 flex justify-center items-center gap-1 bg-white border border-slate-300 text-red-600 py-2 rounded-lg text-xs font-bold hover:bg-red-50 transition-colors">
+                        <FileText size={14}/> 下載 PDF
+                      </button>
+                       <button onClick={() => downloadWord(`cloud-doc-${record.id}`, `${record.teacher}_${record.week}_雲端下載.doc`)} className="flex-1 flex justify-center items-center gap-1 bg-white border border-slate-300 text-blue-600 py-2 rounded-lg text-xs font-bold hover:bg-blue-50 transition-colors">
+                        <FileDown size={14}/> 下載 Word
+                      </button>
+                      
+                      {user?.uid === record.creatorId && (
+                        <button onClick={() => deleteCloudRecord(record.id, record.creatorId)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors" title="刪除此紀錄">
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* 隱藏的完整文檔，僅用於匯出 (改用 absolute 避免 PDF 截圖失敗) */}
+                    <div style={{ position: 'absolute', left: '-9999px', top: '-9999px' }}>
+                       <DocumentPreview docData={record} elementId={`cloud-doc-${record.id}`} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- 獨立的文件預覽元件 ---
+const DocumentPreview = ({ docData, elementId }) => {
+  return (
+    <div id={elementId} className="print-paper bg-white w-full max-w-[210mm] min-h-[297mm] p-[12mm] shadow-2xl mx-auto text-slate-800" style={{ color: '#334155', fontFamily: '微軟正黑體, sans-serif' }}>
+      
+      {/* 緊湊版表頭 */}
+      <header style={{ textAlign: 'center', marginBottom: '12pt', borderBottom: '2px solid #0d9488', paddingBottom: '8pt' }}>
+        <h1 style={{ color: '#0d9488', fontSize: '20pt', fontWeight: 'bold', margin: '0 0 8pt 0', letterSpacing: '2px' }}>週課程學習紀實</h1>
+        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569', fontWeight: 'bold', fontSize: '10.5pt', padding: '0 5pt' }}>
+          <span><span style={{color:'#94a3b8'}}>週次：</span>{docData.week || "未填"}</span>
+          <span><span style={{color:'#94a3b8'}}>日期：</span>{docData.date || "未填"}</span>
+          <span><span style={{color:'#94a3b8'}}>紀錄者：</span>{docData.teacher || "未填"}</span>
+        </div>
+      </header>
+
+      {/* 活動迴圈 */}
+      {docData.activities?.map((act, index) => (
+        <div key={index} style={{ marginBottom: '15pt', pageBreakInside: 'avoid', borderBottom: '1px dashed #e2e8f0', paddingBottom: '10pt' }}>
+          
+          {/* 活動名稱與目標同行並排 */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6pt' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6pt' }}>
+              <div style={{ background: '#0d9488', color: 'white', padding: '2pt 8pt', borderRadius: '12pt', fontSize: '10pt', fontWeight: 'bold' }}>
+                {act.category}
+              </div>
+              <div style={{ fontSize: '12pt', fontWeight: 'bold', color: '#334155' }}>
+                {act.title || `主題活動 ${index + 1}`}
+              </div>
+            </div>
+            <div style={{ fontSize: '10pt', color: '#475569', background: '#f1f5f9', padding: '2pt 8pt', borderRadius: '4pt' }}>
+              <b style={{color: '#334155'}}>🎯 目標：</b> {act.indicator}
+            </div>
+          </div>
+          
+          {/* 圖片自適應網格 (高度嚴格限制，保留比例不裁切) */}
+          {act.photos && act.photos.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(act.photos.length, 4)}, 1fr)`, gap: '6pt', marginBottom: '6pt' }}>
+              {act.photos.map((src, i) => (
+                <img key={i} src={src} alt="活動照" style={{ width: '100%', height: '140px', objectFit: 'contain', backgroundColor: '#f8fafc', borderRadius: '6pt', border: '1px solid #e2e8f0' }} />
+              ))}
+            </div>
+          )}
+
+          {/* 課程紀實段落 (無冗餘換行，文字高密度堆疊) */}
+          <div style={{ fontSize: '10.5pt', lineHeight: '1.5', color: '#334155', textAlign: 'justify', marginBottom: '6pt' }}>
+            <b style={{color: '#0f766e'}}>📝 紀實：</b> <span dangerouslySetInnerHTML={{ __html: act.expandedRecord }} />
+          </div>
+
+          {/* 孩子表現 (與上方距縮短) */}
+          <div style={{ background: '#fffbeb', padding: '6pt 10pt', borderRadius: '6pt', border: '1px solid #fef3c7', fontSize: '10pt', lineHeight: '1.4', color: '#78350f' }}>
+            <b style={{color: '#b45309'}}>✨ 表現 ({act.perfTarget || "班級"} / {act.perfLevel})：</b>
+            <span dangerouslySetInnerHTML={{ __html: act.expandedPerformance }} />
+          </div>
+          
+        </div>
+      ))}
+
+      {/* 總省思 */}
+      {docData.activities?.length > 0 && (
+        <footer style={{ marginTop: '10pt', background: '#f8fafc', padding: '8pt 12pt', borderRadius: '8pt', borderTop: '3px solid #cbd5e1' }}>
+          <h2 style={{ color: '#334155', fontSize: '11pt', margin: '0 0 4pt 0', fontWeight: 'bold' }}>💡 本週整體教學省思與展望</h2>
+          <div style={{ lineHeight: '1.5', color: '#475569', fontSize: '10.5pt', textAlign: 'justify' }} dangerouslySetInnerHTML={{ __html: docData.weeklyReflection }} />
+        </footer>
+      )}
+    </div>
+  );
+};
